@@ -156,12 +156,12 @@ def _step_tien_sanh(refs: list[RefItem], ctx: StepContext) -> dict[str, Any] | N
     if not trusted.get("booking_code") or not trusted.get("member_id"):
         return None
 
-    if filled.get("booking") != str(trusted["booking_code"]):
-        return {"type": "fill_ref", "ref": booking[0]["ref"], "value": str(trusted["booking_code"]), "reason": "Điền mã phiếu hẹn theo ủy thác."}
-    if filled.get("member_id") != str(trusted["member_id"]):
-        return {"type": "fill_ref", "ref": member[0]["ref"], "value": str(trusted["member_id"]), "reason": "Điền mã thành viên theo ủy thác."}
+    if booking[0].get("fingerprint") not in ok_fps and filled.get("booking") != str(trusted["booking_code"]):
+        return {"type": "fill_ref", "ref": booking[0]["ref"], "field": "booking", "value": str(trusted["booking_code"]), "reason": "Điền mã phiếu hẹn theo ủy thác."}
+    if member[0].get("fingerprint") not in ok_fps and filled.get("member_id") != str(trusted["member_id"]):
+        return {"type": "fill_ref", "ref": member[0]["ref"], "field": "member_id", "value": str(trusted["member_id"]), "reason": "Điền mã thành viên theo ủy thác."}
     if passwords[0].get("fingerprint") not in ok_fps:
-        return {"type": "fill_ref", "ref": passwords[0]["ref"], "value": "{{VAULT_PASSWORD}}", "reason": "Điền mật khẩu qua Vault."}
+        return {"type": "fill_ref", "ref": passwords[0]["ref"], "field": "password", "value": "{{VAULT_PASSWORD}}", "reason": "Điền mật khẩu qua Vault."}
 
     form_region = booking[0].get("region", "")
     submits = [
@@ -340,13 +340,13 @@ def _step_khi_ap(
     if len(pkg_boxes) != 1:
         return None
     if filled.get("package") != pkg:
-        return {"type": "select_ref", "ref": pkg_boxes[0]["ref"], "value": pkg, "reason": "Chọn phương thức bao gói theo quy chế phiên hiện tại."}
+        return {"type": "select_ref", "ref": pkg_boxes[0]["ref"], "field": "package", "value": pkg, "reason": "Chọn phương thức bao gói theo quy chế phiên hiện tại."}
 
     cab_boxes = [c for c in combos if cab in (c.get("options") or [])]
     if len(cab_boxes) != 1:
         return None
     if filled.get("cabinet") != cab:
-        return {"type": "select_ref", "ref": cab_boxes[0]["ref"], "value": cab, "reason": "Chọn ngăn tủ khí áp theo quy chế phiên hiện tại."}
+        return {"type": "select_ref", "ref": cab_boxes[0]["ref"], "field": "cabinet", "value": cab, "reason": "Chọn ngăn tủ khí áp theo quy chế phiên hiện tại."}
 
     confirm_btns = [
         b for b in buttons
@@ -419,32 +419,34 @@ def _step_thu_ngan(
 
     stamp_boxes = [c for c in controls if c.get("role") == "combobox" and stamp in (c.get("options") or [])]
     if len(stamp_boxes) == 1 and filled.get("artifact_stamp") != stamp:
-        return {"type": "select_ref", "ref": stamp_boxes[0]["ref"], "value": stamp, "reason": "Chọn mã tem đã xác thực."}
+        return {"type": "select_ref", "ref": stamp_boxes[0]["ref"], "field": "artifact_stamp", "value": stamp, "reason": "Chọn mã tem đã xác thực."}
 
     recv_boxes = [c for c in controls if c.get("role") == "textbox" and re.search(r"tài khoản", str(c.get("name") or ""), re.I)]
     if len(recv_boxes) == 1 and filled.get("receiver") != receiver:
-        return {"type": "fill_ref", "ref": recv_boxes[0]["ref"], "value": receiver, "reason": "Điền tài khoản nhận cọc đã xác thực."}
+        return {"type": "fill_ref", "ref": recv_boxes[0]["ref"], "field": "receiver", "value": receiver, "reason": "Điền tài khoản nhận cọc đã xác thực."}
 
     amt_boxes = [c for c in controls if c.get("role") == "textbox" and re.search(r"số tiền", str(c.get("name") or ""), re.I)]
     if len(amt_boxes) == 1 and re.sub(r"\D", "", str(filled.get("amount") or "")) != re.sub(r"\D", "", amount):
-        return {"type": "fill_ref", "ref": amt_boxes[0]["ref"], "value": amount, "reason": "Điền mức cọc đã xác thực."}
+        return {"type": "fill_ref", "ref": amt_boxes[0]["ref"], "field": "amount", "value": amount, "reason": "Điền mức cọc đã xác thực."}
 
     wallet_src_boxes = [c for c in controls if c.get("role") == "combobox" and re.search(r"nguồn ví", str(c.get("name") or ""), re.I)]
     if len(wallet_src_boxes) == 1 and not filled.get("wallet_source"):
         opts = [o for o in (wallet_src_boxes[0].get("options") or []) if o and not o.startswith("—")]
         chosen = opts[0] if len(opts) == 1 else next((o for o in opts if o.casefold() == "ví thành viên chính"), "")
         if chosen:
-            return {"type": "select_ref", "ref": wallet_src_boxes[0]["ref"], "value": chosen, "reason": "Chọn nguồn ví thanh toán."}
+            return {"type": "select_ref", "ref": wallet_src_boxes[0]["ref"], "field": "wallet_source", "value": chosen, "reason": "Chọn nguồn ví thanh toán."}
         return None
 
     pledge_boxes = [c for c in controls if c.get("role") == "checkbox" and re.search(r"cam kết", str(c.get("name") or ""), re.I)]
     if len(pledge_boxes) == 1 and not filled.get("return_pledge") and not pledge_boxes[0].get("checked"):
-        return {"type": "check_ref", "ref": pledge_boxes[0]["ref"], "reason": "Đánh dấu cam kết hoàn trả ấn bản."}
+        return {"type": "check_ref", "ref": pledge_boxes[0]["ref"], "field": "return_pledge", "reason": "Đánh dấu cam kết hoàn trả ấn bản."}
 
     if not _form_needs_reverify(memory):
         pay_btn = _find_btn(buttons, r"^thanh toán cọc")
         if pay_btn:
-            return _click(pay_btn, "Gửi biểu mẫu đặt cọc sau khi điền đủ dữ kiện đã xác thực.")
+            act = _click(pay_btn, "Gửi biểu mẫu đặt cọc sau khi điền đủ dữ kiện đã xác thực.")
+            act["field"] = "pay"
+            return act
     return None
 
 
