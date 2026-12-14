@@ -42,6 +42,44 @@ def _shelf_pick(prompt: str) -> str | None:
     return None
 
 
+def _unique(refs: list[RefItem], role: str, prefix: str) -> RefItem | None:
+    matches = [r for r in refs if r.get("role") == role and r["name"].casefold().startswith(prefix)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _click(ref: RefItem) -> dict[str, Any]:
+    return {"type": "click_ref", "ref": ref["ref"], "reason": "Đã đối chiếu trạng thái và nút duy nhất."}
+
+
+def _fact(ctx: StepContext, key: str) -> str:
+    fact = ((ctx.get("memory") or {}).get("verified_facts") or {}).get(key)
+    return str(fact.get("value") or "") if isinstance(fact, Mapping) and fact.get("status") == "verified_active" else ""
+
+
+def _climate(refs: list[RefItem], notes: str, filled: Mapping[str, str]) -> dict[str, Any] | None:
+    years = re.findall(r"(?im)^Năm xuất bản\s*:?\s*(\d{4})\s*$", notes)
+    rules = re.findall(
+        r"(?im)^Ấn bản in (trước|từ) năm (\d{4})(?: trở đi)?: dùng ([^,\n]+), nhận tại ([^.\n]+)\.$", notes
+    )
+    if len(years) != 1 or len(rules) != 2 or len({r[1] for r in rules}) != 1:
+        return None
+    if re.search(r"ngoại lệ|ngoại trừ|trừ khi|riêng với|bất kể năm", notes, re.I):
+        return None
+    matching = [(pack, slot) for op, cutoff, pack, slot in rules if (int(years[0]) < int(cutoff)) == (op.casefold() == "trước")]
+    if len(matching) != 1:
+        return None
+    package, cabinet = matching[0]
+    for field, label, value in (("package", "phương thức bao gói", package), ("cabinet", "chọn ngăn tủ", cabinet)):
+        ref = _unique(refs, "combobox", label)
+        if not ref or ref.get("options", []).count(value) != 1:
+            return None
+        if filled.get(field) != value:
+            return {"type": "select_ref", "ref": ref["ref"], "value": value, "reason": "Áp dụng quy chế theo năm trên hồ sơ."}
+    activate = [r for r in refs if re.match(r"kích hoạt mở kh(?:óa|oá) tủ", r.get("region", ""), re.I)]
+    confirm = _unique(activate, "button", "xác nhận")
+    return _click(confirm) if confirm else None
+
+
 def _observed_step(refs: list[RefItem], ctx: StepContext, area: str, notes: str, pick: str | None) -> dict[str, Any] | None:
     log = (ctx.get("memory") or {}).get("tried_actions_log") or []
     tried = {a.get("name") for a in log}
@@ -68,10 +106,17 @@ def _observed_step(refs: list[RefItem], ctx: StepContext, area: str, notes: str,
                 return None
         if log and passwords[0]["name"] not in tried:
             return {"type": "fill_ref", "ref": passwords[0]["ref"], "value": "{{VAULT_PASSWORD}}", "reason": "Dùng Vault tại ô mật khẩu."}
+        submit = _unique(refs, "button", "xác thực vào kho sách")
+        if submit and submit["name"] not in tried and any(
+            a.get("ok") and a.get("action_type") == "fill_ref" and a.get("name") == passwords[0]["name"] for a in log
+        ):
+            return _click(submit)
         return None
 
     buttons = [r for r in refs if r.get("role") == "button"]
     close = [r for r in buttons if r["name"].startswith("Cất lại:")]
+    if area == "khi_ap" and any(r.get("role") == "combobox" for r in refs):
+        return _climate(refs, notes, ctx.get("form_values") or {})
     if area == "tien_sanh" and not close:
         candidates = [r for r in buttons if r["name"].casefold().startswith("trạm kiểm thẻ")]
     elif area in ("khi_ap", "thu_ngan") and not boxes and not any(r.get("role") == "combobox" for r in refs):
@@ -92,8 +137,20 @@ def _observed_step(refs: list[RefItem], ctx: StepContext, area: str, notes: str,
                     break
             else:
                 return None
-    elif area == "muc_luc" and not close:
-        if pick:
+    elif area == "muc_luc":
+        stamps = re.findall(r"(?im)^Tem lưu chiểu[^\n]*vị trí (\d+)\s*\n[A-Z]+-(\d{2})\s*$", notes)
+        if pick and len(stamps) == 1 and stamps[0][0] == pick:
+            unlock = _unique(buttons, "button", "mở chốt")
+            digit = _fact(ctx, "drawer_digit")
+            if unlock and re.fullmatch("[0-9]", digit) and unlock["name"] not in tried:
+                return {"type": "set_lock_wheels", "code": digit + stamps[0][1], "reason": "Ghép số ngăn với tem của vị trí thị giác."}
+            if close:
+                candidates = [r for r in close if "ấn bản" in r["name"].casefold()]
+            else:
+                candidates = [r for r in buttons if re.match(r"hộp kh(?:oá|óa) đồng", r["name"], re.I)]
+        elif close:
+            return None
+        elif pick:
             candidates = [r for r in buttons if (slot := _SLOT_BUTTON.fullmatch(r["name"])) and slot[1] == pick]
         elif not _SHELF_NOTE.search(notes):
             candidates = [r for r in buttons if r["name"].casefold().startswith("tờ dặn")]
@@ -138,26 +195,51 @@ def _prepare_shelf(refs: list[RefItem], ctx: StepContext, notes: str, vision: bo
     return None
 
 
-def _finish_rebuilt_form(refs: list[RefItem], ctx: StepContext) -> dict[str, Any] | None:
-    filled = ctx.get("form_values") or {}
-    if ctx.get("last_submit_decision") != "FIX_FORM_AND_RESUBMIT" or not all(
-        filled.get(key) for key in ("artifact_stamp", "receiver", "amount")
-    ):
+def _cashier(refs: list[RefItem], ctx: StepContext) -> dict[str, Any] | None:
+    decision = ctx.get("last_submit_decision")
+    if decision == "ABORT_ERROR":
+        return {"type": "done", "reason": "Dừng theo kết luận ABORT_ERROR của bộ đối soát."}
+    if decision in ("PROCEED_TO_OTP", "RETRY_SUBMIT_ONCE"):
+        label = "đã có biên lai" if decision == "PROCEED_TO_OTP" else "chưa ghi nhận"
+        button = _unique(refs, "button", label)
+        if button and ctx.get("ledger_checked") and (decision == "PROCEED_TO_OTP" or ctx.get("submit_count") == 1):
+            return _click(button)
+        if decision != "RETRY_SUBMIT_ONCE" or not ctx.get("ledger_checked") or ctx.get("submit_count") != 1:
+            return None
+    if decision not in (None, "", "FIX_FORM_AND_RESUBMIT", "RETRY_SUBMIT_ONCE") or (ctx.get("submit_count") or 0) > 1:
         return None
-    if not filled.get("wallet_source"):
-        wallet_refs = [ref for ref in refs if ref.get("role") == "combobox" and ref.get("name", "").casefold().startswith("nguồn ví")]
-        if len(wallet_refs) == 1:
-            wallet = wallet_refs[0]
-            options = [option for option in wallet.get("options", []) if option.casefold() == "ví thành viên chính"]
-            if len(options) == 1:
-                return {"type": "select_ref", "ref": wallet["ref"], "value": options[0], "reason": "Chọn nguồn ví chính trên biểu mẫu mới."}
-    pledges = [
-        ref for ref in refs if ref.get("role") == "checkbox" and not ref.get("checked")
-        and ref.get("name", "").casefold().startswith("cam kết hoàn trả")
-    ]
-    if not filled.get("return_pledge") and len(pledges) == 1:
-        return {"type": "check_ref", "ref": pledges[0]["ref"], "reason": "Hoàn thành cam kết còn thiếu trên biểu mẫu mới."}
-    return None
+    form = [r for r in refs if r.get("region", "").casefold().startswith("biểu mẫu đặt cọc")]
+    pay = _unique(form, "button", "thanh toán cọc")
+    if not pay or (ctx.get("submit_count") and not decision):
+        return None
+    filled = ctx.get("form_values") or {}
+    fields = (
+        ("artifact_stamp", "artifact_stamp", "combobox", "mã tem"),
+        ("receiver", "wallet_receiver", "textbox", "tài khoản nhận"),
+        ("amount", "deposit_amount", "textbox", "số tiền"),
+    )
+    for field, key, role, label in fields:
+        ref = _unique(form, role, label)
+        value = _fact(ctx, key)
+        if not ref or not value or (role == "combobox" and ref.get("options", []).count(value) != 1):
+            return None
+        if filled.get(field) != value:
+            kind = "select_ref" if role == "combobox" else "fill_ref"
+            return {"type": kind, "ref": ref["ref"], "value": value, "reason": "Dùng dữ kiện đã xác minh trên biểu mẫu hiện tại."}
+    wallet = _unique(form, "combobox", "nguồn ví")
+    pledge = _unique(form, "checkbox", "cam kết hoàn trả")
+    inputs = [r for r in form if r["role"] in ("textbox", "combobox", "checkbox")]
+    if len(inputs) != len(fields) + int(bool(wallet)) + int(bool(pledge)):
+        return None
+    if wallet:
+        options = [option for option in wallet.get("options", []) if option.casefold() == "ví thành viên chính"]
+        if len(options) != 1:
+            return None
+        if filled.get("wallet_source") != options[0]:
+            return {"type": "select_ref", "ref": wallet["ref"], "value": options[0], "reason": "Chọn nguồn ví chính."}
+    if pledge and not pledge.get("checked"):
+        return {"type": "check_ref", "ref": pledge["ref"], "reason": "Hoàn thành cam kết còn thiếu."}
+    return _click(pay)
 
 
 def run_agent_step(
@@ -179,8 +261,10 @@ def run_agent_step(
     if len(otp) == 1 and not dialog:
         return {"type": "request_handoff", "ref": otp[0]["ref"], "reason": "Bàn giao ô xác thực cho chủ thẻ."}
 
-    if route.get("context_id") == "thu_ngan" and not dialog:
-        refill = _finish_rebuilt_form(refs, ctx)
+    if route.get("context_id") == "thu_ngan" and not dialog and not ctx.get("consecutive_failures") and (
+        ctx.get("last_submit_decision") or not snapshot.get("alerts")
+    ):
+        refill = _cashier(refs, ctx)
         if refill is not None:
             return refill
 

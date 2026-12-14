@@ -58,7 +58,7 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     elif sensitive:
         model, effort, reason = "gemini-3.1-flash-lite", "low", "Đối soát hoặc chọn điều khiển theo quy chế"
     else:
-        model, effort, reason = cheap, "low", "Điều hướng và đọc bằng chứng thông thường"
+        model, effort, reason = cheap, "none", "Điều hướng và đọc bằng chứng thông thường"
     return {
         "model": model,
         "role": "strong" if model != cheap else "weak",
