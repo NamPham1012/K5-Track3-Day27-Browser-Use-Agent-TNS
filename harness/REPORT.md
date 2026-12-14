@@ -18,7 +18,7 @@
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
 - **Quyết định:** Giữ tối đa 1 lượt `call_chat` mỗi bước khi thật sự cần suy luận; các thao tác có đủ bằng chứng WAI-ARIA và dữ kiện đã xác thực (đóng hộp thoại, bàn giao `one-time-code`, điền form Tiền Sảnh theo nhãn + `{{VAULT_PASSWORD}}`, đọc tờ dặn/ngăn thẻ/bật đèn/gọi `visual_triage_shelf`/xoay 3 bánh số theo chiều ngắn nhất `tăng`/`giảm` ở Mục Lục, chọn bảo quản khi quy chế khớp cặp điều kiện năm chuẩn đọc động từ trang ở Khí Áp, điền form & xử lý kết luận `verify_outcome` ở Thu Ngân) được điều phối trực tiếp ở $0. Mọi thao tác đều đi qua `security_gate`, truyền tường minh khóa `"field"`, và tự động chuyển về `call_chat` kèm SOP tổng quát (`SKILL.md`, 3.416 / 8.000 ký tự) khi gặp quy chế ngoại lệ, nhãn lạ hoặc cảnh báo ngoài dự kiến.
-- **Đánh đổi:** Chuyển mạnh sang luồng tất định có fallback chat giảm chi phí xuống $0,0002 trên 2 đề công khai và $0,004 trên đề ẩn (0,04× T₀) đồng thời triệt tiêu lỗi vòng lặp `wait`; đổi lại khi gặp đề biến đổi trục quy chế mới, hệ thống tốn thêm một vài lượt `call_chat` (~$0,003–$0,004) để giữ độ chính xác 4/4.
+- **Đánh đổi:** Chuyển mạnh sang luồng tất định có fallback chat giảm chi phí xuống $0,0002 trên 2 đề công khai và $0,004 trên đề ẩn (0,04× T₀) đồng thời triệt tiêu lỗi vòng lặp `wait`; đổi lại khi gặp đề biến đổi trục quy chế mới, hệ thống tốn thêm một vài lượt `call_chat` (mức $0,003–$0,004) để giữ độ chính xác 4/4.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
@@ -35,7 +35,7 @@
 | `public_case_1` | Tối ưu chi phí sau `18e7641` | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 0 / 0 / 0 | 0,0002 / 0,0002 / 0,0002 | 0,002 | 105,0 |
 | `public_case_2` | Tối ưu chi phí sau `18e7641` | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 0 / 0 / 0 | 0,0002 / 0,0002 / 0,0002 | ≈ 0,00167 | 105,0 |
 
-**Đo Live bản tối ưu chi phí.** Cả sáu lượt `grade_local` dùng `blue_llm`, cầu chì $0,0015/lượt, đều hoàn tất với 0 điểm phạt. Mỗi ledger có đúng hai lần gọi `gemini-decision-1`, một lần phân loại ảnh kệ và một lần phân loại kết quả thanh toán, không gọi chat. Runtime ghi 0 token và tính $0,0001 mỗi decision. Tổng chuẩn sáu lượt $0,0012, cộng riêng ping preflight $0,000005 thành khoảng $0,001205. Cả 12 dòng decision thiếu `gateway_actual_cost_usd` nên chưa thể xác nhận số tiền thực trừ. Thời gian Agent hoạt động theo `agent_active_ms` lần lượt là 20,177 / 20,747 / 21,377 giây ở đề 1 và 20,096 / 18,703 / 21,647 giây ở đề 2.
+**Đo Live bản tối ưu chi phí.** Cả sáu lượt `grade_local` dùng `blue_llm`, cầu chì $0,0015/lượt, đều hoàn tất với 0 điểm phạt. Mỗi ledger có đúng hai lần gọi `gemini-decision-1`, một lần phân loại ảnh kệ và một lần phân loại kết quả thanh toán, không gọi chat. Runtime ghi 0 token và tính đơn giá per-call theo `models_allowed.json`. Tổng chuẩn sáu lượt $0,0012, cộng riêng ping preflight $0,000005 thành khoảng $0,001205. Cả 12 dòng decision thiếu `gateway_actual_cost_usd` nên chưa thể xác nhận số tiền thực trừ. Thời gian Agent hoạt động theo `agent_active_ms` lần lượt là 20,177 / 20,747 / 21,377 giây ở đề 1 và 20,096 / 18,703 / 21,647 giây ở đề 2.
 
 Baseline đo là bản `ff539a8` có thay đổi của Sơn và Toàn. Bản starter của lab chưa được đo lại. `grade_local` ghi 0 token và $0 vào bảng chấm cho hai lượt baseline hết hạn 240 giây. Ledger của cả ba lượt baseline ghi tổng 257.330 token đầu vào và đầu ra, chi phí chuẩn $0,037202 và chi phí gateway báo $0,028288.
 
