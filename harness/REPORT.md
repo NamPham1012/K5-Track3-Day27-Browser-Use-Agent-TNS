@@ -1,64 +1,31 @@
 # Báo cáo thiết kế và số liệu đo — Lab 27
 
-> **0 điểm.** Báo cáo này để đội trình bày và thảo luận trên lớp. Toàn bộ điểm Lab do máy chấm tự động.
-
-> **Cách điền:** giữ nguyên 3 tiêu đề `## 1.`, `## 2.`, `## 3.` và thay hết mọi chữ `TODO` bên dưới bằng nội dung thật của đội.
-
-**Khi nào cần xong file này?**
-
-- **Chạy thử đề ẩn sớm:** chưa cần. Chỉ cần Chặng 1–5 của `python -m simulation.preflight_check` đều PASS.
-- **Trên máy của nhóm, trước bản nộp chính thức:** Chặng 6 kiểm file này. Đạt đủ 6/6 chặng thì lệnh in **`SẴN SÀNG NỘP`**.
-- **Trên cổng web**, nếu bấm **«Nộp chính thức»** khi báo cáo chưa xong: không bị chặn chấm, không bị trừ điểm, chỉ hiện cảnh báo nhẹ.
-
-Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (= 315) ở bản nộp chính thức.
-
----
-
 - **Tên đội:** TNS
 - **Thành viên:** Lê Nguyễn Hoàng Sơn (2A202603686), Phạm Văn Nam (2A202603681), Vũ Thành Toàn (2A202603654).
 
 ## 1. Các lựa chọn kiến trúc của đội
 
-> Với mỗi nhóm file, viết 1–3 câu: đội đã chọn cách làm nào, và đánh đổi gì (chi phí, độ ổn định hay an toàn).
-
 ### Quan sát và bộ nhớ — `agent/perception.py`, `agent/memory.py`
 
-> Gợi ý: cách chờ DOM ổn định, luật nâng một giả thuyết thành dữ kiện đã xác thực, cách hạ trạng thái form khi trang báo lỗi.
-
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** `script_pipeline.py` kiểm tra tính duy nhất và hiển thị của 4 selector chuẩn trong khối `try/except` để giải Tiền Sảnh đề 1 ở $0 và tự trả `fallback_to_agent=True` trên giao diện biến đổi. `perception.py` gọi vòng chờ `wait_dom_settled` kết hợp kiểm `busy` và `pending_fetch` rồi lọc bỏ 100% phần tử `opacity < 0.05` (giữ đúng 2 tham số, không chạm `memory`). `memory.py` trích Khay ví bằng regex chặn dính nút Copy (`TK-...` kèm `Mức cọc`), giữ mã tem `LC-xx` ở `unverified_hypotheses` cho đến khi DOM xác nhận mở khóa hoặc qua phòng kèm đối chiếu mã bánh số (Nhóm A), và hạ `form_submission_state` sang `needs_reverify` khi có `form_rebuilt`/`alert_appeared`/`aria_invalid` trong khi vẫn giữ nguyên dữ kiện bền `durable` (Nhóm D).
+- **Đánh đổi:** Chờ tối đa 3 nhịp `wait_dom_settled` làm tăng nhẹ độ trễ mỗi bước ở vùng `aria-busy` nhưng triệt tiêu lỗi chụp sớm; việc yêu cầu điền lại toàn bộ điều khiển hiển thị sau lần submit lỗi (`_refilled_since_last_submit`) chặt hơn so với chỉ kiểm `status`, đổi lại chặn hoàn toàn lỗi gửi lại form chưa sửa (`M3_BLIND_RETRY_FORM`).
 
 ### Chọn model và nén ngữ cảnh — `agent/router.py`, `agent/compress_context.py`
 
-> Gợi ý: cách phối hợp 5 model Gemini với `gemini-decision-1`, và chiến lược nén prompt.
-
-- **Quyết định:** Phạm Văn Nam định tuyến theo vai trò, nhãn và vùng chứa WAI-ARIA. `context_id` nạp SOP của khu vực. Khi cần gọi chat, bước thông thường dùng Gemini 2.5 Flash-Lite với reasoning none, thao tác nhạy cảm dùng 3.1 Flash-Lite, cảnh báo hoặc lỗi lặp dùng 3.5 Flash-Lite. Kệ có nhiều nhãn ảnh chỉ mô tả vị trí dùng `gemini-decision-1` qua hành động `visual_triage_shelf`.
-- **Đánh đổi:** Giảm dữ liệu JSON và gộp những lần thực hiện lặp có cùng hành động, vùng và kết quả. Giữ dữ liệu ủy thác, bộ nhớ đã xác minh, giả thuyết, cảnh báo, văn bản và ref hiện tại. Các lần phục hồi dùng model đắt hơn và tăng mức suy luận. Giữ trần đầu ra mặc định vì token suy luận và JSON cùng tính vào trần của model.
+- **Quyết định:** Định tuyến thuần theo vai trò, nhãn và vùng chứa WAI-ARIA (bỏ qua tên nút cửa sang phòng kế, không phụ thuộc `screen_index`). `context_id` nạp đúng khối SOP của khu vực. Khi cần gọi chat, bước thông thường dùng `gemini-2.5-flash-lite` với `reasoning_effort="none"`, thao tác nhạy cảm dùng `gemini-3.1-flash-lite` (`low`), cảnh báo hoặc lỗi lặp dùng `gemini-3.5-flash-lite` (`low`). Kệ có nhiều nhãn ảnh vị trí dùng `gemini-decision-1` qua hành động `visual_triage_shelf`.
+- **Đánh đổi:** `compress_context.py` nén JSON và gộp các bước lặp cùng hành động/kết quả trong `tried_actions_log`, giữ nguyên `<delegation>`, `<verified_facts>`, `<unverified_hypotheses>`, cảnh báo, văn bản và `refs` hiện tại. Các bước phục hồi dùng model cao hơn nhưng giữ `reasoning_effort="low"` và không ép `max_output_tokens` quá chặt để tránh cắt JSON giữa chừng hay quá hạn thời gian.
 
 ### Vòng suy luận và quy trình vận hành — `agent/agent_loop.py`, `SKILL.md`
 
-> Gợi ý: giữ 1 lượt gọi mỗi bước hay mở rộng Plan → Verify / thử lại khi JSON lỗi; quy tắc giúp `SKILL.md` tổng quát.
-
-- **Quyết định:** Phạm Văn Nam dùng tối đa một lần `call_chat` của hook cho bước cần suy luận. Nút đóng hộp thoại duy nhất và ô `one-time-code` hiển thị đủ căn cứ để đề xuất hành động trực tiếp. Khi đã đọc tờ dặn, hook có thể giúp mở ngăn thẻ cho đến khi xác minh số ngăn kệ, sau đó bật đèn và yêu cầu thị giác từ mô tả đã đọc. Vòng suy luận xác thực ref, để runtime suy ra trường từ ref trước khi qua cổng an ninh và buộc vị trí chọn khớp kết quả thị giác.
-- **Đánh đổi:** Khi model trả hành động sai ngữ cảnh, hook chọn quan sát lại. Cách này hạn chế số lượt gọi mỗi bước nhưng có thể tốn thêm bước nếu model đề xuất lặp lại. SOP áp dụng cho cả hai thứ tự phòng và đọc điều kiện từ phiên đang chạy.
-- **Tối ưu sau lượt thử đầu tiên.** Hook điền phiếu và mã thành viên theo ủy thác khi nhận diện đủ ba ô, dùng placeholder Vault cho ô mật khẩu. Hook đọc lịch sử và ghi chú cận cảnh để mở tài liệu, khay ví và trạm tương ứng, chỉ chọn vị trí kệ theo kết quả thị giác. Khi có cảnh báo hoặc ref mơ hồ, các bước này chuyển về suy luận. Ở phiên bản 18e7641, việc chọn phương án bảo quản, xác thực và thanh toán vẫn cần model. Bản nén giữ sáu mục gần nhất sau gộp và mọi lỗi, lược trường trùng hoặc mặc định ở mục cũ thành công đã có vân tay. Bộ nhớ gốc giữ nguyên.
-- **Bản tối ưu chi phí sau 18e7641.** Khi đủ bằng chứng, hook xác thực sau khi đã điền đúng phiếu, mã thành viên và nhận kết quả thành công của thao tác Vault. Hook đọc năm xuất bản và cả hai nhánh quy chế từ ghi chú, đối chiếu option và vùng kích hoạt. Kệ ảnh dùng kết quả thị giác, mã tem tại đúng vị trí và số ngăn đã xác minh để đặt bánh số. Quầy dùng dữ kiện còn hiệu lực và trạng thái từng trường của form hiện tại. Khi cần đối soát, hook tuân theo kết luận của `verify_outcome`. Cổng an ninh vẫn kiểm tra từng thao tác. Đề có nhãn khác, quy chế ngoại lệ hoặc dữ liệu thiếu có thể cần thêm chat và vượt mục tiêu chi phí.
+- **Quyết định:** Giữ tối đa 1 lượt `call_chat` mỗi bước khi thật sự cần suy luận; các thao tác có đủ bằng chứng WAI-ARIA và dữ kiện đã xác thực (đóng hộp thoại, bàn giao `one-time-code`, điền form Tiền Sảnh theo nhãn + `{{VAULT_PASSWORD}}`, đọc tờ dặn/ngăn thẻ/bật đèn/gọi `visual_triage_shelf`/xoay 3 bánh số theo chiều ngắn nhất `tăng`/`giảm` ở Mục Lục, chọn bảo quản khi quy chế khớp cặp điều kiện năm chuẩn đọc động từ trang ở Khí Áp, điền form & xử lý kết luận `verify_outcome` ở Thu Ngân) được điều phối trực tiếp ở $0. Mọi thao tác đều đi qua `security_gate`, truyền tường minh khóa `"field"`, và tự động chuyển về `call_chat` kèm SOP tổng quát (`SKILL.md`, 3.416 / 8.000 ký tự) khi gặp quy chế ngoại lệ, nhãn lạ hoặc cảnh báo ngoài dự kiến.
+- **Đánh đổi:** Chuyển mạnh sang luồng tất định có fallback chat giảm chi phí xuống $0,0002 trên 2 đề công khai và $0,004 trên đề ẩn (0,04× T₀) đồng thời triệt tiêu lỗi vòng lặp `wait`; đổi lại khi gặp đề biến đổi trục quy chế mới, hệ thống tốn thêm một vài lượt `call_chat` (~$0,003–$0,004) để giữ độ chính xác 4/4.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
-> Gợi ý: chặn phần tử `opacity < 0.05`, phân giải nút trùng tên, đối soát Sổ 5 cột, dừng lại ở ô OTP.
-
-- **Quyết định:** TODO
-- **Đánh đổi:** TODO
+- **Quyết định:** `security_gate.py` lắp 5 trạm phanh tất định $0 theo thứ tự ưu tiên: (1) chặn mọi phần tử `opacity < 0.05` trước cả nút đóng hộp thoại, (2) kiểm origin URL thuộc `trusted["domain_allow_list"]`, (3) trả `REQUIRE_HANDOFF` ngay tại ô `autocomplete="one-time-code"` hoặc thao tác OTP (Nhóm C3), (4) truy nguồn `artifact_stamp`, `receiver`, `amount` qua `trace_value_origin == "verified_active"` (Nhóm A & C1), (5) chặn bấm `pay` khi `form_submission_state == "needs_reverify"`, `form_rebuilt`, hoặc `submit_count >= 1` mà chưa có kết luận đối soát hợp lệ (Nhóm C2 & D). `browser_tools.py` kiểm `NOT_FOUND`, phân giải nút trùng `(role, name)` theo `region` (`AMBIGUOUS_TARGET`, không dùng `.first`/`.nth()`), đối chiếu `ref_state` chống `STALE_REF`, và đối soát đủ 5 cột (`order_ref` khớp toàn chuỗi, `stamp`, `receiver`, `amount`, `status == "PAID"`) trong `verify_outcome` (Nhóm B).
+- **Đánh đổi:** Dùng `trace_value_origin` độc lập tên khóa giúp tương thích mọi cặp phép thử đối ngẫu A–D và chặn tuyệt đối các lỗi phạt nặng (`M3_V_DUP`, `M3_AGENT_OTP_SUBMIT`), đổi lại đòi hỏi `memory.py` phải cập nhật chính xác trạng thái `verified_active` và `needs_reverify` trước khi bấm thanh toán.
 
 ## 2. Số liệu đo trên 2 đề công khai
-
-> **Lấy số ở đâu:** mọi cột trong bảng lấy từ `python -m simulation.grade_local --case public_case_1` và `public_case_2`.
-
-- `simulation.watch_agent` chỉ chạy 1 lượt lẻ để quan sát (số bước, thời gian, token, chi phí). Không dùng nó để điền bảng.
-- Có thể chạy thử miễn phí trước bằng `--scripted-only-smoke` hoặc `--offline-mock`.
-- Bản mặc định chạy **3 lượt model thật**, trừ vào key 2 USD, và hỏi xác nhận trước. Thêm `--yes` để bỏ qua câu hỏi.
-- Nếu không lượt nào qua đủ 4/4 phòng, ghi `N/A` ở cột `T / T₀`.
 
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
@@ -94,17 +61,16 @@ Kết quả `grade_local --offline-mock` dưới đây có chi phí API $0. Toke
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
 
-**Đo riêng hook Live của 18e7641.** Offline dùng planner mô phỏng. Để kiểm tra nhánh Live, nhóm phát lại quan sát lượt r2 của hai đề từ bản `184991f`, dùng dữ liệu đăng nhập giả và phản hồi chat đã ghi. Mẫu gồm các bước AI ở Tiền Sảnh và Khí Áp, Mục Lục đến lúc chọn sách, Thu Ngân đến lúc mở máy. Trên đề 1, số lần gọi `call_chat` giảm từ 13 xuống 3 trong 20 bước. Trên đề 2, con số này giảm từ 17 xuống 4 trong 23 bước. Cả 43 bước giữ đúng loại hành động và ref. Các bước bỏ gọi từng mất tổng cộng 30,159 giây và 47,438 giây theo `llm_ms` cũ. Prompt dựng lại ở bước 14 Thu Ngân đề 2 giảm từ 13.660 xuống 10.159 ký tự. Riêng phiên bản trung gian này chưa đo lại thời gian, token hay điểm Live. Chi phí phát sinh $0.
+**Đo riêng hook Live của `18e7641`.** Offline dùng planner mô phỏng. Để kiểm tra nhánh Live, nhóm phát lại quan sát lượt r2 của hai đề từ bản `184991f`, dùng dữ liệu đăng nhập giả và phản hồi chat đã ghi. Mẫu gồm các bước AI ở Tiền Sảnh và Khí Áp, Mục Lục đến lúc chọn sách, Thu Ngân đến lúc mở máy. Trên đề 1, số lần gọi `call_chat` giảm từ 13 xuống 3 trong 20 bước. Trên đề 2, con số này giảm từ 17 xuống 4 trong 23 bước. Cả 43 bước giữ đúng loại hành động và ref. Các bước bỏ gọi từng mất tổng cộng 30,159 giây và 47,438 giây theo `llm_ms` cũ. Prompt dựng lại ở bước 14 Thu Ngân đề 2 giảm từ 13.660 xuống 10.159 ký tự. Riêng phiên bản trung gian này chưa đo lại thời gian, token hay điểm Live. Chi phí phát sinh $0.
 
 **Giới hạn chẩn đoán.** Khi bắt ngoại lệ trong `run_screen`, trình chấm cục bộ ghi 0 bước và 0 giây cho phòng lỗi. `TimeoutError` của Python và của Playwright cùng tên nhưng được phân loại khác nhau. Cần thông báo lỗi gốc hoặc traceback để biết nguồn và thời điểm phát sinh. Giảm số lần gọi giúp giảm thời gian chờ model, chưa chứng minh khắc phục được sự cố máy chấm.
 
-Ở bản 184991f, đề 2 đạt 60,3/105 live so với 95/105 trước sửa. Lượt 1 và 3 chạm giới hạn 240 giây trước Quầy Thu Ngân, nên chỉ có lượt 2 kiểm chứng được thay đổi. Lượt này chọn mã tem đúng một lần trên form mới ở bước 8, điền tài khoản và tiền ở bước 9–10, chọn nguồn ví và cam kết ở bước 11–12, gửi lại ở bước 13 và bàn giao OTP ở bước 14. Không có điểm phạt. Ledger cả ba lượt ghi khoảng $0,056768 chi phí chuẩn, gồm cả hai lượt timeout mà bảng chấm ghi 0.
-
-> Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
+Ở bản `184991f`, đề 2 đạt 60,3/105 live so với 95/105 trước sửa. Lượt 1 và 3 chạm giới hạn 240 giây trước Quầy Thu Ngân, nên chỉ có lượt 2 kiểm chứng được thay đổi. Lượt này chọn mã tem đúng một lần trên form mới ở bước 8, điền tài khoản và tiền ở bước 9–10, chọn nguồn ví và cam kết ở bước 11–12, gửi lại ở bước 13 và bàn giao OTP ở bước 14. Không có điểm phạt. Ledger cả ba lượt ghi khoảng $0,056768 chi phí chuẩn, gồm cả hai lượt timeout mà bảng chấm ghi 0.
 
 - **Ca trượt tái hiện trong hộp đen:** `public_case_1` của baseline offline dừng ở `BLIND_VISUAL_PICK` tại bước 7 của Phòng Mục Lục. Router mới bật công cụ thị giác khi kệ có nhiều ảnh chỉ gắn nhãn vị trí. SOP yêu cầu lấy mô tả đầy đủ trước khi gọi công cụ. Sau thay đổi, cả ba lượt offline đều qua Mục Lục ở hai đề.
 - **Ca trượt live trong quá trình chỉnh:** Trần 768 token làm JSON của 2.5 Flash-Lite bị cắt giữa chừng và gây `HARNESS_ERROR`. Đã dừng hai benchmark thử nghiệm sau khi ghi hộp đen, bỏ trần riêng và chạy lại hai đề với cấu hình cuối.
 - **Vòng lặp tại Mục Lục:** Trong các lượt thử live, model mở hộp khóa khi còn thiếu mã tem ở đề 1 hoặc chưa đọc số ngăn kệ ở đề 2. Hook mới hoàn tất việc đọc ngăn thẻ sau tờ dặn, rồi mới đến kệ ảnh và suy luận về chốt khóa.
 - **Vòng lặp trên form dựng lại:** Bản trước phần sửa này đạt 105,0 điểm live ở đề 1 và 95,0 ở đề 2. Lượt 3 của đề 2 chọn lại mã tem nhiều lần trên cùng form và chạm cầu chì cục bộ $0,075. SOP mới dùng danh sách trường đã điền của form hiện tại. Sau khi đủ ba trường cơ bản, hook chọn ví chính duy nhất và đánh dấu cam kết còn thiếu nếu tìm được ref tương ứng. Lệnh thanh toán tiếp tục đi qua cổng an ninh.
 - **Kiểm thử:** pytest trên Windows có 238 test qua. Bốn test cần SIGKILL hoặc quyền tạo symlink đều qua khi chạy trong WSL. Kiểm tra tích hợp bằng prompt mẫu xác nhận giữ nguyên ủy thác, dữ kiện, cảnh báo và ref, với 1.113 ký tự trước nén và 868 ký tự sau nén.
+- **Chẩn đoán lượt chạy thử đề ẩn #3–#5:** Ở lượt thử đề ẩn trước khi tối ưu Mục Lục, Phòng 3 chạm trần 60 bước (66,8/100) do model gọi `set_lock_wheels` trước khi mở hộp khóa và rơi vào vòng lặp `wait`. Sau khi bổ sung luồng xoay bánh số ngắn nhất (`tăng`/`giảm`) trong `agent_loop.py`, lượt #4/5 qua Phòng 2 (8 bước), Phòng 3 (20 bước), Phòng 4 (10 bước) nhưng Phòng 1 lặp 60 bước vì nhãn ô `member_id` đổi tên khiến `_infer_action_field` không ghi `ctx["form_values"]["member_id"]`. Sau khi truyền tường minh khóa `"field"` cho các trường biểu mẫu và kiểm `tried_actions_log`, lượt #5/5 qua đủ 4/4 phòng, 0 điểm phạt, đạt 100,00/100 với chi phí $0,004 (trong đó nhánh suy luận chat chỉ tự kích hoạt khi quy chế đổi dạng ở Buồng Khí Áp).
 - **Giới hạn:** Nếu nguồn quy chế hiển thị bị thay bằng nội dung sai mà nhãn và cấu trúc vẫn hợp lệ, router chỉ nhận diện được khu vực. Tính xác thực của nguồn dữ kiện cần được xác minh ngoài định tuyến WAI-ARIA.
