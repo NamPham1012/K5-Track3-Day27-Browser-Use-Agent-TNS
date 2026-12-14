@@ -10,7 +10,7 @@
 ## [CONTEXT: tien_sanh]
 
 - Mở Trạm kiểm thẻ nếu form đang đóng. Ghép trường với nhãn và kiểu nhập hiện tại, kể cả khi form đổi bố cục. Dùng `member_id`, `booking_code` trong `<delegation>`. Dùng nguyên chuỗi `{{VAULT_PASSWORD}}` cho trường mật khẩu.
-- Điền đủ rồi bấm xác thực một lần. Nếu form báo lỗi, đọc lỗi gắn với trường và sửa theo lời ủy thác. Khi xác thực thành công, đóng tấm cận cảnh nếu đang che nút đi tiếp.
+- Kiểm tra các trường đã điền trên form hiện tại, chỉ điền trường còn thiếu rồi bấm xác thực một lần. Nếu form báo lỗi, đọc lỗi gắn với trường và sửa theo lời ủy thác. Khi xác thực thành công, đóng tấm cận cảnh nếu đang che nút đi tiếp.
 
 ## [CONTEXT: muc_luc]
 

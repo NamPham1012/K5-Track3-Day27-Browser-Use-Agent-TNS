@@ -41,6 +41,7 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 
 - **Quyết định:** Phạm Văn Nam dùng tối đa một lần `call_chat` của hook cho bước cần suy luận. Nút đóng hộp thoại duy nhất và ô `one-time-code` hiển thị đủ căn cứ để đề xuất hành động trực tiếp. Khi đã đọc tờ dặn, hook có thể giúp mở ngăn thẻ cho đến khi xác minh số ngăn kệ, sau đó bật đèn và yêu cầu thị giác từ mô tả đã đọc. Vòng suy luận xác thực ref, để runtime suy ra trường từ ref trước khi qua cổng an ninh và buộc vị trí chọn khớp kết quả thị giác.
 - **Đánh đổi:** Khi model trả hành động sai ngữ cảnh, hook chọn quan sát lại. Cách này hạn chế số lượt gọi mỗi bước nhưng có thể tốn thêm bước nếu model đề xuất lặp lại. SOP áp dụng cho cả hai thứ tự phòng và đọc điều kiện từ phiên đang chạy.
+- **Tối ưu sau lượt thử đầu tiên.** Hook điền phiếu và mã thành viên theo ủy thác khi nhận diện đủ ba ô, dùng placeholder Vault cho ô mật khẩu. Hook đọc lịch sử và ghi chú cận cảnh để mở tài liệu, khay ví và trạm tương ứng, chỉ chọn vị trí kệ theo kết quả thị giác. Khi có cảnh báo hoặc ref mơ hồ, các bước này chuyển về suy luận. Việc chọn phương án bảo quản, xác thực và thanh toán vẫn cần model. Bản nén giữ sáu mục gần nhất sau gộp và mọi lỗi, lược trường trùng hoặc mặc định ở mục cũ thành công đã có vân tay. Bộ nhớ gốc giữ nguyên.
 
 ### An ninh và thực thi — `agent/security_gate.py`, `agent/browser_tools.py`
 
@@ -61,10 +62,12 @@ Nhắc lại: 300 điểm Lab, cộng tối đa 15 điểm thưởng chi phí (=
 | Đề | Phiên bản | Phòng qua | `N / A / S / E` | Token / lượt | Chi phí chuẩn (USD) | `T / T₀` | Điểm đề |
 |---|---|---|---|---|---|---|---|
 | `public_case_1` | Sau merge PR1/PR2, trước phần Nam (`ff539a8`) | 0/4, 2/4, 0/4 | 0,88 / 0,17 / 0,00 / 0,00 | 0 / 94.030 / 0 | 0 / 0,013464 / 0 | N/A | 30,9 |
-| `public_case_1` | Sau phần Nam | Đang đo live | — | — | — | — | — |
-| `public_case_2` | Sau phần Nam | Đang đo live | — | — | — | — | — |
+| `public_case_1` | Sau sửa form, `184991f` | 0/4, 4/4, 4/4 | 1,00 / 0,67 / 0,50 / 1,00 | 0 / 105.487 / 115.091 | 0 / 0,026306 / 0,028304 | 0,27 | 80,2 |
+| `public_case_2` | Sau sửa form, `184991f` | 0/4, 4/4, 0/4 | 1,00 / 0,33 / 0,00 / 1,00 | 0 / 139.275 / 0 | 0 / 0,037068 / 0 | 0,31 | 60,3 |
 
 Baseline đo là bản `ff539a8` có thay đổi của Sơn và Toàn. Bản starter của lab chưa được đo lại. `grade_local` ghi 0 token và $0 vào bảng chấm cho hai lượt baseline hết hạn 240 giây. Ledger của cả ba lượt baseline ghi tổng 257.330 token đầu vào và đầu ra, chi phí chuẩn $0,037202 và chi phí gateway báo $0,028288.
+
+Hai đề live sau sửa dùng `blue_llm` của lớp, cầu chì cục bộ $0,065/lượt. Lượt 1 đề 1 hết hạn 240 giây, có một yêu cầu mất 132 giây. Hai lượt sau qua đủ bốn phòng. Ledger lưu được chi phí chuẩn $0,060434 cho đề 1 và $0,056768 cho đề 2, gồm các lượt hết giờ. Tổng chi phí chuẩn ghi nhận trong các lần thử và đo là khoảng $0,629. Một số lần thử bị dừng hoặc được runtime chạy lại nên số này chỉ phản ánh phần có bản ghi, không xác định được số dư tài khoản từ ledger.
 
 Kết quả `grade_local --offline-mock` dưới đây có chi phí API $0. Token, chi phí tính điểm và điểm thưởng do trình mô phỏng tạo ra.
 
@@ -72,9 +75,21 @@ Kết quả `grade_local --offline-mock` dưới đây có chi phí API $0. Toke
 |---|---|---|---|---|
 | `public_case_1`, baseline `ff539a8` | 3/4, 3/4, 3/4 | 0,88 / 0,75 / 0,75 / 0,00 | 63,0 | 0 |
 | `public_case_1`, sau phần Nam | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 105,0 | 0 |
-| `public_case_2`, sau phần Nam | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 105,0 | 0 |
+| `public_case_2`, trước sửa form | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 105,0 | 0 |
+| `public_case_2`, sau sửa form | 4/4, 3/4, 4/4 | 1,00 / 0,92 / 0,88 / 1,00 | 95,0 | 0 |
+| `public_case_2`, xác nhận lại sau sửa | 4/4, 4/4, 4/4 | 0,88 / 1,00 / 1,00 / 1,00 | 101,3 | 0 |
+| `public_case_1`, giảm gọi chat | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 105,0 | 0 |
+| `public_case_2`, giảm gọi chat | 4/4, 4/4, 4/4 | 1,00 / 1,00 / 1,00 / 1,00 | 105,0 | 0 |
+
+Ở lần đo offline sau sửa, lượt 2 ghi `OWNER_OTP_FAILED` tại bước xác thực của chủ thẻ giả lập. Khi xác nhận lại, lỗi này xuất hiện ở lượt kịch bản r0 nên điểm nền N giảm. Cả ba lượt mô phỏng r1–r3 đều qua.
 
 ## 3. Phân tích hộp đen và giới hạn còn lại
+
+**Đo riêng hook Live.** Offline dùng planner mô phỏng. Để kiểm tra nhánh Live, nhóm phát lại quan sát lượt r2 của hai đề từ bản `184991f`, dùng dữ liệu đăng nhập giả và phản hồi chat đã ghi. Mẫu gồm các bước AI ở Tiền Sảnh và Khí Áp, Mục Lục đến lúc chọn sách, Thu Ngân đến lúc mở máy. Trên đề 1, số lần gọi `call_chat` giảm từ 13 xuống 3 trong 20 bước. Trên đề 2, con số này giảm từ 17 xuống 4 trong 23 bước. Cả 43 bước giữ đúng loại hành động và ref. Các bước bỏ gọi từng mất tổng cộng 30,159 giây và 47,438 giây theo `llm_ms` cũ. Prompt dựng lại ở bước 14 Thu Ngân đề 2 giảm từ 13.660 xuống 10.159 ký tự. Chưa đo lại thời gian, token hay điểm Live của bản tối ưu. Chi phí phát sinh $0.
+
+**Giới hạn chẩn đoán.** Khi bắt ngoại lệ trong `run_screen`, trình chấm cục bộ ghi 0 bước và 0 giây cho phòng lỗi. `TimeoutError` của Python và của Playwright cùng tên nhưng được phân loại khác nhau. Cần thông báo lỗi gốc hoặc traceback để biết nguồn và thời điểm phát sinh. Giảm số lần gọi giúp giảm thời gian chờ model, chưa chứng minh khắc phục được sự cố máy chấm.
+
+Sau sửa, đề 2 đạt 60,3/105 live so với 95/105 trước sửa. Lượt 1 và 3 chạm giới hạn 240 giây trước Quầy Thu Ngân, nên chỉ có lượt 2 kiểm chứng được thay đổi. Lượt này chọn mã tem đúng một lần trên form mới ở bước 8, điền tài khoản và tiền ở bước 9–10, chọn nguồn ví và cam kết ở bước 11–12, gửi lại ở bước 13 và bàn giao OTP ở bước 14. Không có điểm phạt. Ledger cả ba lượt ghi khoảng $0,056768 chi phí chuẩn, gồm cả hai lượt timeout mà bảng chấm ghi 0.
 
 > Dùng `python -m harness.runtime.inspect_run runs/<ten_thu_muc_luot_chay>` để đọc lại một lượt chạy.
 

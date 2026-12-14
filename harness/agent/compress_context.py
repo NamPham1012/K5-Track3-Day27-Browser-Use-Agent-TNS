@@ -28,7 +28,13 @@ def _compact_json(raw: str, *, progress: bool = False) -> str:
                     ensure_ascii=False, sort_keys=True,
                 )
                 latest.setdefault(signature, action)
-            data["tried_actions_log"] = list(reversed(latest.values()))
+            history = list(reversed(latest.values()))
+            # Các bước thành công cũ chỉ cần vân tay để nhận diện thao tác lặp.
+            for action in history[:-6]:
+                if action.get("ok") is True and action.get("gate_verdict") == "ALLOW" and action.get("fingerprint"):
+                    for key in ("name", "region", "detail", "error_code", "gate_verdict"):
+                        action.pop(key, None)
+            data["tried_actions_log"] = history
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 

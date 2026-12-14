@@ -42,9 +42,71 @@ def _shelf_pick(prompt: str) -> str | None:
     return None
 
 
-def _prepare_shelf(refs: list[RefItem], ctx: StepContext, prompt: str, vision: bool) -> dict[str, Any] | None:
-    _, _, room = prompt.partition("\n<room_context>\n")
-    notes, _, _ = room.partition("\n\nCác trường đã điền trên biểu mẫu hiện tại:")
+def _observed_step(refs: list[RefItem], ctx: StepContext, area: str, notes: str, pick: str | None) -> dict[str, Any] | None:
+    log = (ctx.get("memory") or {}).get("tried_actions_log") or []
+    tried = {a.get("name") for a in log}
+    boxes = [r for r in refs if r.get("role") == "textbox"]
+    if area == "tien_sanh" and boxes:
+        passwords = [r for r in boxes if r.get("input_type") == "password"]
+        if len(passwords) != 1 or len(boxes) != 3:
+            return None
+        fields = [r for r in boxes if r not in passwords]
+        booking = [r for r in fields if "phiếu" in r["name"].casefold()]
+        member = [r for r in fields if re.search("thành viên|số thẻ|bạn đọc", r["name"], re.I)]
+        if len(booking) != 1 or len(member) != 1 or booking == member:
+            return None
+        trusted = ctx.get("trusted") or {}
+        filled = ctx.get("form_values") or {}
+        for ref, key, source in ((booking[0], "booking", "booking_code"), (member[0], "member_id", "member_id")):
+            if not trusted.get(source):
+                return None
+            if not filled.get(key):
+                if ref["name"] in tried:
+                    return None
+                return {"type": "fill_ref", "ref": ref["ref"], "value": trusted[source], "reason": "Điền theo nhãn và ủy thác."}
+            if filled[key] != trusted[source]:
+                return None
+        if log and passwords[0]["name"] not in tried:
+            return {"type": "fill_ref", "ref": passwords[0]["ref"], "value": "{{VAULT_PASSWORD}}", "reason": "Dùng Vault tại ô mật khẩu."}
+        return None
+
+    buttons = [r for r in refs if r.get("role") == "button"]
+    close = [r for r in buttons if r["name"].startswith("Cất lại:")]
+    if area == "tien_sanh" and not close:
+        candidates = [r for r in buttons if r["name"].casefold().startswith("trạm kiểm thẻ")]
+    elif area in ("khi_ap", "thu_ngan") and not boxes and not any(r.get("role") == "combobox" for r in refs):
+        if area == "thu_ngan" and (ctx.get("submit_count") or ctx.get("last_submit_decision")):
+            return None
+        labels = ("hồ sơ ấn bản", "bảng quy chế", "trạm điều khiển tủ") if area == "khi_ap" else ("khay ví", "máy thu ngân")
+        if close:
+            if len(close) != 1:
+                return None
+            title = close[0]["name"].split(":", 1)[1].strip()
+            if not title.casefold().startswith(labels[:-1]) or f"- [{title}]:" not in notes:
+                return None
+            candidates = close
+        else:
+            for label in labels:
+                candidates = [r for r in buttons if r["name"].casefold().startswith(label)]
+                if len(candidates) != 1 or f"- [{candidates[0]['name']}]:" not in notes:
+                    break
+            else:
+                return None
+    elif area == "muc_luc" and not close:
+        if pick:
+            candidates = [r for r in buttons if (slot := _SLOT_BUTTON.fullmatch(r["name"])) and slot[1] == pick]
+        elif not _SHELF_NOTE.search(notes):
+            candidates = [r for r in buttons if r["name"].casefold().startswith("tờ dặn")]
+        else:
+            return None
+    else:
+        return None
+    if len(candidates) == 1 and candidates[0]["name"] not in tried:
+        return {"type": "click_ref", "ref": candidates[0]["ref"], "reason": "Tiếp tục theo tài liệu đã đọc và ref duy nhất."}
+    return None
+
+
+def _prepare_shelf(refs: list[RefItem], ctx: StepContext, notes: str, vision: bool) -> dict[str, Any] | None:
     note = _SHELF_NOTE.search(notes)
     request = _SHELF_REQUEST.search(note[1]) if note else None
     if not request:
@@ -125,10 +187,16 @@ def run_agent_step(
     prompt = ctx.get("compressed_prompt") or ""
     vision = bool(route.get("use_visual_decision"))
     shelf_pick = _shelf_pick(prompt) if route.get("context_id") == "muc_luc" or vision else None
-    if route.get("context_id") == "muc_luc" and not shelf_pick and not dialog:
-        preparation = _prepare_shelf(refs, ctx, prompt, vision)
-        if preparation is not None:
-            return preparation
+    clear = not (dialog or snapshot.get("alerts") or ctx.get("consecutive_failures")
+                 or ctx.get("weak_requested_upgrade") or any(r.get("aria_invalid") for r in refs))
+    if clear:
+        room = prompt.partition("\n<room_context>\n")[2]
+        notes = room.partition("\n\nCác trường đã điền trên biểu mẫu hiện tại:")[0]
+        direct = _observed_step(refs, ctx, route.get("context_id") or "", notes, shelf_pick)
+        if not direct and route.get("context_id") == "muc_luc" and not shelf_pick:
+            direct = _prepare_shelf(refs, ctx, notes, vision)
+        if direct:
+            return direct
     response = llm_tools["call_chat"](
         system_prompt=llm_tools["compose_system_prompt"](route.get("context_id")),
         user_text=prompt,

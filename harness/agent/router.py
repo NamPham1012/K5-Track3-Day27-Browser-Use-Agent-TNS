@@ -11,7 +11,7 @@ _REGION_SIGNS = {
     "thu_ngan": r"^(?:máy thu ngân|khay ví|(?:bảng )?sổ giao dịch|biểu mẫu đặt cọc|tài khoản nhận cọc)",
     "khi_ap": r"^(?:trạm điều khiển tủ|hồ sơ ấn bản|bảng quy chế|cụm điều khiển khí áp|phương thức bao gói|chọn ngăn tủ)",
     "muc_luc": r"^(?:tờ dặn|ngăn thẻ|đèn bàn|(?:hộp|ổ) kh(?:oá|óa) đồng|giá trưng bày)",
-    "tien_sanh": r"^(?:trạm kiểm thẻ|đăng nhập nhận sách)",
+    "tien_sanh": r"^(?:trạm kiểm thẻ|đăng nhập nhận sách|xác thực vào kho sách)",
 }
 _SUBGOALS = {
     "tien_sanh": "Đối chiếu phiếu hẹn và xác thực tại trạm kiểm thẻ.",
