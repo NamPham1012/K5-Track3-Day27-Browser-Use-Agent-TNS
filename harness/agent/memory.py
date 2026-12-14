@@ -9,7 +9,7 @@ from harness.runtime.types import Snapshot
 FORM_ROLES = ("textbox", "combobox", "checkbox")
 FILL_TYPES = ("fill_ref", "select_ref", "check_ref")
 WALLET_RE = re.compile(
-    r"(TK-[A-Z0-9-]+?)(?=Copy\b|[^A-Z0-9-])(?:(?!TK-).)*?(Mức cọc quy định\s*:?\s*(\d[\d.,]*)\s*đ)",
+    r"(TK-[A-Z0-9-]+?)(?=[A-Z][a-z]|[^A-Z0-9-])(?:(?!TK-).)*?((?i:mức cọc(?:\s+quy định)?)\s*:?\s*(\d[\d.,]*)\s*(?i:đ|vnd)?)",
     re.DOTALL,
 )
 DRAWER_RE = re.compile(r"ngăn kệ số\s*:\s*(\d)", re.IGNORECASE)

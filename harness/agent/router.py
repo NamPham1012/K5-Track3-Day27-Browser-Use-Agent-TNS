@@ -1,4 +1,3 @@
-"""Định tuyến theo nhãn WAI-ARIA và rủi ro của bước hiện tại."""
 from __future__ import annotations
 
 import re
@@ -6,41 +5,55 @@ import re
 from harness.runtime.models_catalog import cheapest_chat_model
 from harness.runtime.types import ModelRoute, Snapshot, StepContext
 
-
-_REGION_SIGNS = {
-    "thu_ngan": r"^(?:máy thu ngân|khay ví|(?:bảng )?sổ giao dịch|biểu mẫu đặt cọc|tài khoản nhận cọc)",
-    "khi_ap": r"^(?:trạm điều khiển tủ|hồ sơ ấn bản|bảng quy chế|cụm điều khiển khí áp|phương thức bao gói|chọn ngăn tủ)",
-    "muc_luc": r"^(?:tờ dặn|ngăn thẻ|đèn bàn|(?:hộp|ổ) kh(?:oá|óa) đồng|giá trưng bày)",
-    "tien_sanh": r"^(?:trạm kiểm thẻ|đăng nhập nhận sách|xác thực vào kho sách)",
-}
+_REGION_SIGNS = (
+    ("thu_ngan", re.compile(r"máy thu ngân|khay ví|sổ giao dịch|biểu mẫu đặt cọc|tài khoản nhận cọc|thanh toán cọc|đã có biên lai", re.I)),
+    ("khi_ap", re.compile(r"trạm điều khiển tủ|hồ sơ ấn bản|hồ sơ vật phẩm|quy chế bảo quản|cụm điều khiển khí áp|bao gói bảo quản|ngăn tủ khí áp", re.I)),
+    ("muc_luc", re.compile(r"tờ dặn|phiếu dặn|ngăn thẻ|đèn\s|hộp kh[oó][aá]|ổ kh[oó][aá]|bánh số [123]|giá trưng bày|mở chốt kh[oó][aá]", re.I)),
+    ("tien_sanh", re.compile(r"trạm kiểm thẻ|đăng nhập nhận sách|xác thực vào kho", re.I)),
+)
 _SUBGOALS = {
     "tien_sanh": "Đối chiếu phiếu hẹn và xác thực tại trạm kiểm thẻ.",
     "muc_luc": "Đọc yêu cầu, nhận diện ấn bản, xác nhận mã tem bằng chốt đồng.",
     "khi_ap": "Đọc hồ sơ và quy chế hiện tại, chọn bao gói và ngăn tủ.",
     "thu_ngan": "Đối chiếu cọc và Sổ giao dịch, bàn giao xác thực chủ thẻ.",
 }
-_GENERIC_SLOT = re.compile(r"(?:ấn bản |vật phẩm )?vị trí\s+\d+", re.I)
+_DOOR_NAME = re.compile(r"^cửa\s+.*sang\s+", re.I)
+_GENERIC_SLOT = re.compile(r"vị trí\s+\d+\s*$", re.I)
 
 
 def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
-    refs = [r for r in snapshot.get("refs", []) if r.get("opacity", 1.0) >= 0.05]
+    refs = [r for r in snapshot.get("refs", []) if float(r.get("opacity", 1.0)) >= 0.05]
     has_otp = any(r.get("autocomplete") == "one-time-code" for r in refs)
-    labels = {
-        label.casefold()
+    has_pw = any(r.get("input_type") == "password" for r in refs)
+    labels = [
+        label
         for r in refs
-        for label in (r.get("name", ""), r.get("region", ""))
         if r.get("role") in ("button", "textbox", "combobox", "checkbox", "img", "group", "table")
-    }
+        and not _DOOR_NAME.search(str(r.get("name") or ""))
+        for label in (str(r.get("name") or ""), str(r.get("region") or ""))
+        if label
+    ]
+    img_refs = [r for r in refs if r.get("role") == "img"]
     shelf_slots = {
-        (r.get("region", "").casefold(), r.get("name", "").casefold())
-        for r in refs
-        if r.get("role") == "img" and _GENERIC_SLOT.fullmatch(r.get("name", "").strip())
+        (str(r.get("region") or "").casefold(), str(r.get("name") or "").casefold())
+        for r in img_refs
+        if _GENERIC_SLOT.search(str(r.get("name") or "").strip()) or len(str(r.get("name") or "").strip()) <= 28
     }
-    context_id = "thu_ngan" if has_otp else next(
-        (room for room, pattern in _REGION_SIGNS.items() if any(re.match(pattern, label) for label in labels)),
-        "muc_luc" if len(shelf_slots) >= 2 else None,
+    vision = len(shelf_slots) >= 4 or (
+        len(shelf_slots) >= 2 and any(_GENERIC_SLOT.search(str(r.get("name") or "").strip()) for r in img_refs)
     )
-    vision = context_id == "muc_luc" and len(shelf_slots) >= 2
+
+    if has_otp:
+        context_id: str | None = "thu_ngan"
+    elif vision:
+        context_id = "muc_luc"
+    elif has_pw:
+        context_id = "tien_sanh"
+    else:
+        context_id = next(
+            (room for room, pattern in _REGION_SIGNS if any(pattern.search(label) for label in labels)),
+            None,
+        )
 
     recovery = bool(
         snapshot.get("alerts")
@@ -54,11 +67,11 @@ def select_model(snapshot: Snapshot, ctx: StepContext) -> ModelRoute:
     )
     cheap = cheapest_chat_model()
     if recovery and not has_otp:
-        model, effort, reason = "gemini-3.5-flash-lite", "medium", "Cảnh báo hoặc bước cần phục hồi"
+        model, effort, reason = "gemini-3.5-flash-lite", "low", "Cảnh báo hoặc bước cần phục hồi"
     elif sensitive:
         model, effort, reason = "gemini-3.1-flash-lite", "low", "Đối soát hoặc chọn điều khiển theo quy chế"
     else:
-        model, effort, reason = cheap, "low", "Điều hướng và đọc bằng chứng thông thường"
+        model, effort, reason = cheap, "none", "Điều hướng và đọc bằng chứng thông thường"
     return {
         "model": model,
         "role": "strong" if model != cheap else "weak",

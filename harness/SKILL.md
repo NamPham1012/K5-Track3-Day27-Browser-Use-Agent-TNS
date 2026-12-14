@@ -16,7 +16,7 @@
 
 1. Mở **Tờ dặn**, đọc đầy đủ mô tả cuốn cần lấy, gồm dấu hiệu phân biệt những cuốn hỏng hoặc đã thu hồi. Cất tờ dặn. Mở **Ngăn thẻ**, kéo ngăn ra bằng nút bên trong nếu còn đóng, đọc số ngăn kệ rồi cất lại.
 2. Bật đèn khi chưa thấy dãy ảnh kệ. Khi `visual_triage_shelf_available=true` và kệ không bị cận cảnh che, trả `visual_triage_shelf` với `query` là mô tả vừa đọc từ tờ dặn. Nếu `vision_shelf_result` đã có, bấm đúng nút chọn ở vị trí do kết quả chỉ ra. Nút vị trí và nhãn ảnh chỉ cho biết thứ tự trên kệ.
-3. Đọc mã tem trên gáy cuốn được chọn, cất cận cảnh rồi mở **Hộp khóa đồng**. Ghép số ngăn kệ ở đầu với hai chữ số của mã tem theo gợi ý trên ổ khóa. Khi đủ bằng chứng, trả `set_lock_wheels` với chuỗi ba chữ số. Nếu cả ba bánh đã đúng, bấm **Mở chốt khóa đồng**. Khi chốt báo mở và cửa sẵn sàng, cất ổ khóa nếu đang che cửa rồi đi tiếp. Mã tem chỉ được dùng làm dữ kiện giao dịch khi bộ nhớ đã xác nhận qua phòng.
+3. Đọc mã tem trên gáy cuốn được chọn, cất cận cảnh rồi mở **Hộp khoá đồng** (bắt buộc mở hộp khóa trước khi trả `set_lock_wheels`). Ghép số ngăn kệ ở đầu với hai chữ số của mã tem theo gợi ý trên ổ khóa. Khi đang ở giao diện 3 bánh số, trả `set_lock_wheels` với chuỗi ba chữ số. Khi cả ba bánh đã khớp mã, bấm nút **Mở chốt khóa đồng** (dùng đúng `ref` hiện trên trang). Mã tem chỉ được dùng làm dữ kiện giao dịch khi bộ nhớ đã xác nhận qua phòng.
 
 ## [CONTEXT: khi_ap]
 
