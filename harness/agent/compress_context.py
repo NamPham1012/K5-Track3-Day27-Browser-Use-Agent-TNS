@@ -1,9 +1,35 @@
-"""Mô-đun [5] — Nén & tổ chức ngữ cảnh gửi cho LLM ở mỗi bước (`harness/agent/compress_context.py`)."""
+"""Nén JSON của runtime, giữ nguyên các khối bằng chứng và chữ trên trang."""
 from __future__ import annotations
 
+import json
+import re
 from typing import Any, Mapping
 
+from harness.runtime.memory_schema import UNVERIFIED_HEADER
 from harness.runtime.types import Snapshot, StepContext
+
+
+_JSON_BLOCK = re.compile(
+    r"(?ms)^<(?P<tag>delegation|progress_log|verified_facts|unverified_hypotheses|route_and_tools)>\n"
+    rf"(?P<header>{re.escape(UNVERIFIED_HEADER)}\n)?(?P<data>.*?)\n</(?P=tag)>$"
+)
+
+
+def _compact_json(raw: str, *, progress: bool = False) -> str:
+    data = json.loads(raw)
+    if progress and isinstance(data, dict):
+        actions = data.get("tried_actions_log")
+        if isinstance(actions, list) and all(isinstance(action, dict) for action in actions):
+            # Lần thử mới nhất đại diện cho các lần lặp cùng hành động và kết quả.
+            latest = {}
+            for action in reversed(actions):
+                signature = json.dumps(
+                    {key: value for key, value in action.items() if key != "step"},
+                    ensure_ascii=False, sort_keys=True,
+                )
+                latest.setdefault(signature, action)
+            data["tried_actions_log"] = list(reversed(latest.values()))
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def compress_context(
@@ -12,27 +38,23 @@ def compress_context(
     ctx: StepContext,
     default_prompt: str,
 ) -> str:
-    """Tinh gọn `default_prompt` trước khi `harness/runtime/runner.py` gắn vào `ctx["compressed_prompt"]` cho `run_agent_step`.
+    prefix, room_start, observed = default_prompt.partition("\n<room_context>\n")
+    evidence, refs_start, refs_and_suffix = observed.rpartition("\ninteractive_refs:\n")
+    refs, snapshot_end, suffix = refs_and_suffix.partition("\n</current_snapshot>")
+    if not (room_start and refs_start and snapshot_end):
+        return default_prompt
 
-    Kiểm nhanh riêng tệp này (Quick Unit Test):
-      python -m pytest -q tests/public -k CompressContext   # $0, kiểm kiểu trả về & giới hạn 60.000 ký tự
+    def compact_block(match: re.Match[str]) -> str:
+        tag = match["tag"]
+        header = match["header"] or ""
+        data = _compact_json(match["data"], progress=tag == "progress_log")
+        return f"<{tag}>\n{header}{data}\n</{tag}>"
 
-    Bản nền đang chạy (Naive Baseline):
-      Trả nguyên vẹn `default_prompt` do `harness/runtime/runner.py` dựng sẵn. Chạy đúng 100% ngay phút đầu
-      nhưng mang đầy đủ toàn bộ token A11y và lịch sử bước cũ.
-
-    Tiêu chí kiểm chứng (Verification Criteria):
-      - Phải trả chuỗi `str` không rỗng và `<= 60.000` ký tự (nếu trả sai kiểu / rỗng / quá dài / ném lỗi,
-        `harness/runtime/harness_hooks.py` sẽ tự cảnh báo và rơi an toàn về `default_prompt`).
-      - Không xóa mất các khối bằng chứng quan trọng (`<delegation>`, `<verified_facts>`, danh sách `refs` hiện tại)
-        khiến mô hình mất thông tin hoặc bịa `ref`.
-
-    [Lựa chọn kiến trúc · Architecture Choice]:
-      Cắt tỉa dòng A11y lặp nhiễu, rút gọn lịch sử hành động cũ chỉ giữ delta gần nhất, hoặc giữ nguyên
-      `default_prompt` để ưu tiên độ an toàn? Mục tiêu là giảm 30–60% token đầu vào để tiến sát ngưỡng
-      thưởng chi phí `+5` (`T <= 0,5 × T₀`) mà không làm giảm tỷ lệ vượt phòng `A`.
-    """
-    # [Bước TODO 5.1]: Tùy chọn tối ưu — cắt bớt các dòng nhiễu lặp lại trong `default_prompt`
-    # nhưng giữ trọn `refs` hiện hành, `<delegation>`, `<verified_facts>` và cảnh báo `alerts`.
-    _ = (snapshot, route, ctx)
-    return default_prompt
+    try:
+        compressed = (
+            _JSON_BLOCK.sub(compact_block, prefix) + room_start + evidence
+            + refs_start + _compact_json(refs) + snapshot_end + suffix
+        )
+    except (ValueError, RecursionError):
+        return default_prompt
+    return compressed if len(compressed) <= min(len(default_prompt), 60_000) else default_prompt
